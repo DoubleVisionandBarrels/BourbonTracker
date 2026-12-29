@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "BourbonTracker — Inventory Test",
+  "version": "0.1.0",
+  "description": "Read the nearby-store inventory window you open on Total Wine. Local, manual proof of concept.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "BourbonTracker",
+    "default_popup": "popup.html"
+  }
+}
