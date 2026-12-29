@@ -2,27 +2,27 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BourbonTracker</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Total Wine · local monitor</p></div><span class="version">0.2</span></header>
+<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Local multi-retailer monitor</p></div><span class="version">0.3</span></header>
 <main>
   <div class="intro">
-    <h2>Monitor inventory</h2>
-    <div class="controls"><label>Radius (mi)<input id="radius" type="number" min="1" max="60" value="50"></label><label>Repeat every<select id="interval"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label></div>
+    <h2>Monitor inventory and pages</h2>
+    <div class="controls"><label>Total Wine radius (mi)<input id="radius" type="number" min="1" max="60" value="50"></label><label>Repeat every<select id="interval"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label></div>
     <button id="capture">Check this bottle now</button>
-    <p class="subtle">Opens Check Nearby Stores automatically in the current bottle tab.</p>
+    <p class="subtle">Total Wine: opens nearby-store inventory. Spec’s: reads the selected pickup store.</p>
     <div class="split"><button id="scan" class="secondary">Scan watchlist</button><button id="enable">Enable monitoring</button></div>
     <button id="pause" class="secondary" hidden>Pause monitoring</button>
   </div>
   <div id="status" role="status" aria-live="polite">Loading…</div>
   <section>
     <div class="resultshead"><h2>Watchlist</h2><span id="count" class="badge">0</span></div>
-    <button id="addCurrent" class="secondary">+ Add current bottle page</button>
-    <form id="addForm"><label for="url">Or paste a product link</label><div class="add"><input id="url" type="url" placeholder="https://www.totalwine.com/…"><button type="submit">Add</button></div></form>
-    <p class="subtle" id="summary"></p>
+    <button id="addCurrent" class="secondary">+ Add current retailer bottle</button>
+    <form id="addForm"><label for="url">Or paste a Total Wine / Spec’s product link</label><div class="add"><input id="url" type="url" placeholder="https://…"><button type="submit">Add</button></div></form>
+    <button id="pick" class="secondary">+ Select a section on any website</button><p class="subtle">Select public stock text or another page section once. Monitor changes or a specific alert phrase.</p><p class="subtle" id="summary"></p>
     <div id="watchlist"></div>
   </section>
   <section id="activeResult" hidden><h2>Last check</h2><div id="activeCard"></div></section>
   <button id="copy" class="secondary">Copy latest reports</button>
 </main>
-<footer>Double Vision &amp; Barrels · v0.2</footer>
-<script src="popup.js"></script>
+<footer>Double Vision &amp; Barrels · v0.3</footer>
+<script src="sites.js"></script><script src="popup.js"></script>
 </body></html>

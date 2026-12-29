@@ -1,12 +1,27 @@
 {
   "manifest_version": 3,
   "name": "BourbonTracker",
-  "version": "0.2.0",
-  "description": "Check Total Wine nearby-store inventory from a saved local watchlist.",
+  "version": "0.3.0",
+  "description": "Local stock checks for Total Wine and Spec\u2019s, plus selected webpage change monitoring.",
   "minimum_chrome_version": "120",
-  "permissions": ["activeTab", "scripting", "storage", "alarms", "notifications"],
-  "optional_host_permissions": ["https://www.totalwine.com/*", "https://totalwine.com/*"],
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "BourbonTracker", "default_popup": "popup.html"},
-  "icons": {"128": "icon.png"}
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms",
+    "notifications"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "BourbonTracker",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
 }

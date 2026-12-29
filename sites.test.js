@@ -1,0 +1,16 @@
+const assert=require("node:assert/strict");
+const {product,secureUrl,sitePermissions,hydrate,matchesPage}=require("./sites");
+const tw="https://www.totalwine.com/spirits/bourbon/test/p/11";
+const sp="https://specsonline.com/shop/spirits/test-bottle/";
+assert.equal(product(tw).kind,"totalwine");
+assert.equal(product(sp).kind,"specs");
+assert.equal(product("https://specsonline.com/shop/spirits/"),null);
+assert.equal(secureUrl("https://example.com/product?access_token=abc"),null);
+assert.equal(secureUrl("https://example.com/product?store=1#top").href,"https://example.com/product?store=1");
+const items=hydrate({watchlist:[{url:tw,title:"Old TW bottle"}, {...product(sp),id:sp,title:"Spec's"}, {id:"x",kind:"section",url:"https://example.com/stock?store=1",selector:"#stock"}]}).watchlist;
+assert.equal(items[0].id,tw);
+assert.deepEqual(sitePermissions(items).sort(),["https://example.com/*","https://specsonline.com/*","https://totalwine.com/*","https://www.specsonline.com/*","https://www.totalwine.com/*"].sort());
+assert.equal(matchesPage(items[2],"https://example.com/stock?store=1"),true);
+assert.equal(matchesPage(items[2],"https://example.com/login"),false);
+assert.equal(matchesPage(items[1],"https://www.specsonline.com/shop/spirits/test-bottle/"),true);
+console.log("PASS: migration, retailer paths, exact site permissions, secure URLs, redirect checks.");
