@@ -18,6 +18,32 @@ async function scanNearbyPage() {
     const label=(el.getAttribute("aria-label")||text(el)).replace(/\s+/g," ").trim();
     return /^(?:check\s+nearby\s+stores?|see\s+nearby\s+stores?|view\s+nearby\s+stores?|check\s+availability\s+at\s+nearby\s+stores?)\s*[›»→]?$/i.test(label);
   };
+  function readPickup(){
+    const nodes=controls(),nearby=nodes.find(isNearby);
+    let store=null,scope=null;
+    if(nearby){
+      const nearbyText=text(nearby);const parent=text(nearby.parentElement);
+      const pos=nearbyText?parent.indexOf(nearbyText):-1;
+      if(pos>0){const before=parent.slice(0,pos).trim().split(/\n/).at(-1).trim();if(before.length>1&&before.length<75&&!/pick up|pickup|in stock|out of stock|aisle|delivery/i.test(before))store=before;}
+      for(let node=nearby.parentElement,i=0;node&&i<6;node=node.parentElement,i++){
+        const t=text(node);if(t.length>600)break;
+        if(/\bpick\s*up\b/i.test(t)&&/\b(?:in stock|out of stock|low stock|available in store|available for in.store purchase)\b/i.test(t)){scope=t;break;}
+      }
+    }
+    if(!scope){
+      const t=nodes.map(text).find(t=>t.length<180&&/\bpick\s*up\b/i.test(t)&&/\b(?:in stock|out of stock|low stock|available in store|available for in.store purchase)\b/i.test(t));if(t)scope=t;
+    }
+    let status="Unverified";
+    if(scope){
+      if(/\b(?:out of stock|not in stock|sold out)\b/i.test(scope))status="Out of stock";
+      else if(/\b(?:low stock|limited stock)\b/i.test(scope))status="Low stock";
+      else if(/\b(?:in stock|available in store|available for in.store purchase)\b/i.test(scope))status="In stock";
+    }
+    const cart=nodes.find(el=>/^add to cart$/i.test((el.getAttribute("aria-label")||text(el)).trim()));
+    const onlineCart=cart?(cart.disabled||cart.getAttribute("aria-disabled")==="true"?"Disabled":"Enabled"):"Not shown";
+    const method=nodes.some(el=>/^pick\s*up in store$/i.test(text(el)))||/\bpick\s*up in store\b/i.test(scope||"")?"Pick up in store":null;
+    return {store,status,onlineCart,method,raw:scope||""};
+  }
   const checkBlocked=()=>{
     const headings=[document.title,...[...document.querySelectorAll("h1,[role=alert],dialog,[role=dialog]")].filter(shown).map(text)].join("\n");
     const top=text(document.body).slice(0,500);
@@ -44,12 +70,13 @@ async function scanNearbyPage() {
     return {text:raw,bottle:text(document.querySelector("h1"))||null,url:location.origin+location.pathname,capturedAt:new Date().toISOString()};
   }
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  let clicked=false, deadline=Date.now()+18000;
+  let clicked=false, pickup=null, deadline=Date.now()+18000;
   while(Date.now()<deadline){
     const blocked=checkBlocked();
     if(blocked)return {blocked:true,error:blocked};
+    if(!pickup||(!clicked&&pickup.status==="Unverified"))pickup=readPickup();
     const modal=readModal();
-    if(modal)return {...modal,automaticallyOpened:clicked};
+    if(modal)return {...modal,pickup,automaticallyOpened:clicked};
     if(!clicked){
       const target=controls().find(isNearby);
       if(target){
@@ -59,7 +86,7 @@ async function scanNearbyPage() {
     }
     await sleep(350);
   }
-  return {error:clicked?"The nearby-store control was opened, but no readable stock window appeared.":"No visible Check nearby stores control was found. This bottle's availability is unverified.",automaticallyOpened:clicked};
+  return {text:"",pickup,nearbyError:clicked?"The nearby-store control was opened, but no readable stock window appeared.":"No visible Check nearby stores control was found.",bottle:text(document.querySelector("h1"))||null,automaticallyOpened:clicked};
 }
 if(typeof module!=="undefined"&&module.exports)module.exports={scanNearbyPage};
 
@@ -162,3 +189,60 @@ async function scanSectionPage(selector,mode="section"){
   return {error:"The selected text was not found or is empty. The page may have changed; select the section again."};
 }
 if(typeof module!=="undefined"&&module.exports)module.exports={scanNearbyPage,scanSpecsPage,scanSectionPage};
+
+// Reads normal search-result links only. No retailer API calls, hidden data or guessed product links.
+async function scanSearchPage(term){
+ const norm=x=>String(x||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’']/g,"").replace(/\b(?:yrs?|years?)\b/g,"year").replace(/\be\s*\.\s*h\s*\.?\s*/g,"eh ").replace(/[^a-z0-9]+/g," ").trim();
+ const tokens=norm(term).split(" ").filter(x=>x&&!["bourbon","whiskey","whisky","straight","kentucky","tennessee"].includes(x));
+ const text=el=>(el?.innerText||"").trim();
+ const shown=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none";};
+ const deny=/\b(?:403\s+forbidden|access denied|site unavailable|request blocked|verify (?:that )?(?:you are|you're) (?:a )?human|captcha|too many requests|age verification|are you (?:at least )?21)\b/i;
+ const noResults=/\b(?:no products found|no results found|no matching products|0 results|no search results|we couldn.t find any products)\b/i;
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),until=Date.now()+12000;
+ let lastLinks=[];
+ while(Date.now()<until){
+   const signs=[document.title,text(document.body).slice(0,600),...[...document.querySelectorAll("h1,dialog,[role=dialog],[role=alert]")].filter(shown).map(text)].join("\n");
+   if(deny.test(signs)||/^403\b/.test(text(document.body)))return {blocked:true,error:"Search page requires verification or denies access. Monitoring paused."};
+   const main=document.querySelector("main,[role=main]")||document.body;
+   const out=[];
+   for(const a of [...main.querySelectorAll("a[href]")].filter(shown)){
+     if(a.closest("header,nav,footer,aside,[role=navigation]"))continue;
+     const visible=text(a).split(/\n/).map(x=>x.trim()).filter(Boolean);
+     let title=visible.find(line=>tokens.every(x=>norm(line).split(" ").includes(x)))||a.getAttribute("aria-label")||a.querySelector("img[alt]")?.getAttribute("alt")||"";
+     title=title.trim();if(!title||title.length>180||!tokens.every(x=>norm(title).split(" ").includes(x)))continue;
+     let u;try{u=new URL(a.href,location.href);}catch{continue;}
+     if(u.protocol!=="https:"||u.hostname.replace(/^www\./,"")!==location.hostname.replace(/^www\./,""))continue;
+     out.push({title,url:u.href});if(out.length>=100)break;
+   }
+   lastLinks=out;
+   if(out.length){await sleep(300);return {links:out,capturedAt:new Date().toISOString(),explicitEmpty:false};}
+   if(noResults.test(text(main).slice(0,8000)))return {links:[],explicitEmpty:true,capturedAt:new Date().toISOString()};
+   await sleep(400);
+ }
+ return {links:lastLinks,explicitEmpty:false,capturedAt:new Date().toISOString(),warning:"No matching product links appeared in the visible search results. Search layout or pagination may limit coverage."};
+}
+
+// Site-agnostic verification. Explicit status is required; a cart control alone is not evidence of store stock.
+async function scanGenericProductPage(){
+ const text=el=>(el?.innerText||"").replace(/\s+/g," ").trim();
+ const shown=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none";};
+ const deny=/\b(?:403\s+forbidden|access denied|site unavailable|request blocked|verify (?:that )?(?:you are|you're) (?:a )?human|captcha|too many requests|age verification|are you (?:at least )?21)\b/i;
+ const signs=[document.title,text(document.body).slice(0,600),...[...document.querySelectorAll("h1,dialog,[role=dialog],[role=alert]")].filter(shown).map(text)].join("\n");
+ if(deny.test(signs)||/^403\b/.test(text(document.body)))return {blocked:true,error:"The product page denied access or requires verification."};
+ const h1=document.querySelector("h1"); if(!h1||!shown(h1))return {error:"A product heading could not be verified."};
+ const main=h1.closest("main,[role=main]")||document.querySelector("main,[role=main]")||document.body;
+ const controls=[...main.querySelectorAll("button,[role=button]")].filter(shown);
+ const cart=controls.find(el=>/^add to cart$/i.test(el.getAttribute("aria-label")||text(el)));
+ const onlineCart=cart?(cart.disabled||cart.getAttribute("aria-disabled")==="true"?"Disabled":"Enabled"):"Not shown";
+ const statuses=new Map();
+ for(const el of [...main.querySelectorAll("span,p,div,strong,button")].filter(shown)){
+   if(el.childElementCount>2)continue;
+   const t=text(el);if(t.length>95)continue;
+   if(/^(?:availability:\s*)?(?:in stock|available in store|available for in.store purchase|low stock|limited stock|out of stock|sold out|not in stock)(?:[.!])?$/i.test(t)){
+     const status=/out of stock|sold out|not in stock/i.test(t)?"Out of stock":/low stock|limited stock/i.test(t)?"Low stock":"In stock";statuses.set(status,t);
+   }
+ }
+ const status=statuses.size===1?[...statuses.keys()][0]:"Unverified";
+ return {bottle:text(h1),status,onlineCart,raw:[...statuses.values()].join(" | "),capturedAt:new Date().toISOString()};
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={scanNearbyPage,scanSpecsPage,scanSectionPage,scanSearchPage,scanGenericProductPage};

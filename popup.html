@@ -2,15 +2,28 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BourbonTracker</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Local multi-retailer monitor</p></div><span class="version">0.4</span></header>
+<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Local multi-retailer monitor</p></div><span class="version">0.5</span></header>
 <main>
+  <div class="intro control-panel">
+    <h2>Run my bottle list</h2>
+    <button id="runCurrent">Run my list on this website</button>
+    <button id="runAll" class="secondary">Run my list on all saved websites</button>
+    <button id="openDashboard" class="secondary">Manage bottle list &amp; websites</button>
+    <p id="siteSummary" class="subtle"></p>
+    <details id="siteSetup"><summary>Save a retailer website</summary>
+      <p class="subtle">First perform a normal bottle search on the retailer’s website. Enter the exact search text below so the tracker can reuse that search.</p>
+      <input id="searchExample" placeholder="Exact search text" maxlength="120">
+      <input id="siteName" placeholder="Retailer name (optional)" maxlength="100">
+      <button id="saveSite">Save this website’s search</button>
+    </details>
+  </div>
   <div class="intro"><h2>Start a new monitor</h2><button id="pick">Choose a section to watch</button><button id="pickPage" class="secondary">Watch public page content</button><p class="subtle">Also available under BourbonTracker in Chrome’s right-click menu.</p></div>
   <div class="intro control-panel">
     <h2>Monitor inventory and pages</h2>
     <div class="controls"><label>Total Wine radius (mi)<input id="radius" type="number" min="1" max="60" value="50"></label><label>Repeat every<select id="interval"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label></div>
     <button id="capture">Check this bottle now</button>
-    <p class="subtle">Total Wine: opens nearby-store inventory. Spec’s: reads the selected pickup store.</p>
-    <div class="split"><button id="scan" class="secondary">Scan watchlist</button><button id="enable">Enable monitoring</button></div>
+    <p class="subtle">Total Wine: opens nearby-store inventory, independent of cart status. Spec’s: reads selected pickup store. Recurring checks include saved websites and pages.</p>
+    <div class="split"><button id="scan" class="secondary">Scan watchlist</button><button id="enable">Enable recurring checks</button></div>
     <button id="pause" class="secondary" hidden>Pause monitoring</button>
   </div>
   <div id="status" role="status" aria-live="polite">Loading…</div>
@@ -24,6 +37,6 @@
   <section id="activeResult" hidden><h2>Last check</h2><div id="activeCard"></div></section>
   <button id="copy" class="secondary">Copy latest reports</button>
 </main>
-<footer>Double Vision &amp; Barrels · v0.4</footer>
-<script src="sites.js"></script><script src="rules.js"></script><script src="popup.js"></script>
+<footer>Double Vision &amp; Barrels · v0.5</footer>
+<script src="sites.js"></script><script src="catalog.js"></script><script src="rules.js"></script><script src="popup.js"></script>
 </body></html>

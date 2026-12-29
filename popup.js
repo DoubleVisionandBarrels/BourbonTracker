@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id),KEY="bourbonTrackerV2";
-let current=null,localBusy=false,settingsDirty=false;
+let current=null,localBusy=false,settingsDirty=false,currentTab=null;
 const ruleDrafts=new Map();
 function status(message,kind=""){$("status").textContent=message;$("status").className=kind;}
 async function request(message){const r=await chrome.runtime.sendMessage(message);if(!r?.ok)throw Error(r?.error||"No response from tracker.");return r.value;}
@@ -28,6 +28,7 @@ function resultCard(item,r,canRemove){
   card.append(el("div","statusline "+(["available","changed","matched"].includes(r.state)?"good":["unverified","blocked"].includes(r.state)?"bad":""),labels[r.state]||"Unknown status"));
   card.append(el("p","reading",new Date(r.capturedAt).toLocaleString()+(r.radius?" · "+r.radius+" mi":"")+(r.automaticallyOpened?" · opened automatically":"")));
   if(r.error)card.append(el("p","reading",r.error));
+  if(kind==="totalwine"&&r.pickup){card.append(el("p","reading","Selected store: "+(r.pickup.store||"Unidentified")+" · "+r.pickup.status),el("p","reading","Cart button on checked page: "+(r.onlineCart||"Not shown")+" (separate from stock)"));}
   if(kind==="specs"&&r.store)card.append(el("p","reading",r.store+" · "+r.currentStoreStatus));
   if(kind!=="specs")for(const store of r.known||[]){const line=el("div","row");line.append(el("span",null,store.name+" · "+store.status),el("span","dist",store.distance!=null?store.distance+" mi":"Selected store"));card.append(line);}
   if(r.raw){const details=el("details");details.append(el("summary",null,kind==="section"?"View monitored text":"View inventory text"),el("pre",null,r.raw));card.append(details);}
@@ -39,7 +40,12 @@ function render(s){
   if(!settingsDirty){$("radius").value=s.radius;$("interval").value=s.interval;}
   const running=!!(s.run||s.active), monitor=s.enabled;
   $("capture").disabled=running||localBusy;$("scan").disabled=running||localBusy||!s.watchlist.length;
-  $("enable").hidden=monitor;$("enable").disabled=running||localBusy||!s.watchlist.length;
+  $("enable").hidden=monitor;$("enable").disabled=running||localBusy||(!s.watchlist.length&&!(s.profiles?.length&&s.master?.length));
+  const profiles=s.profiles||[],profile=profiles.find(p=>sameSite(p.origin,currentTab?.url));
+  $("runCurrent").disabled=running||localBusy;
+  $("runAll").disabled=running||localBusy||!profiles.length||!s.master?.length;
+  $("siteSummary").textContent=(s.master?.length||0)+" bottle names · "+profiles.length+" saved website"+(profiles.length===1?"":"s")+(profile?" · "+profile.name+" ready":" · Current website not set up");
+  $("saveSite").disabled=running||localBusy;
   $("pause").hidden=!monitor&&!running;
   $("count").textContent=s.watchlist.length+" item"+(s.watchlist.length===1?"":"s");
   status((monitor?"Monitoring enabled · ":"")+s.notice,(s.notice||"").match(/blocked|denied|unverified|failed|missing|error/i)?"warn":monitor?"ok":"");
@@ -55,8 +61,8 @@ async function settings(){const radius=Number($("radius").value),interval=Number
 async function perform(action){
   if(localBusy)return;
   localBusy=true;if(current)render(current);
-  try{await action();await refresh();}catch(e){await refresh();status(e.message,"warn");}
-  finally{localBusy=false;if(current){$("capture").disabled=!!(current.run||current.active);$("scan").disabled=!!(current.run||current.active)||!current.watchlist.length;$("enable").disabled=!!(current.run||current.active)||!current.watchlist.length;}}
+  let error;try{await action();await refresh();}catch(e){error=e.message;await refresh();}
+  finally{localBusy=false;if(current)render(current);if(error)status(error,"warn");}
 }
 async function activeTab(){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.id||!tab.url)throw Error("Open the website first.");return tab;}
 $("capture").addEventListener("click",()=>perform(async()=>{const tab=await activeTab();await settings();await request({type:"active",url:tab.url,title:tab.title,tabId:tab.id});}));
@@ -72,15 +78,28 @@ async function openPicker(mode){
 $("pick").addEventListener("click",()=>openPicker("section"));
 $("pickPage").addEventListener("click",()=>openPicker("page"));
 function start(kind){
-  const origins=sitePermissions(current?.watchlist||[]);
+  const origins=sitePermissions([...(current?.watchlist||[]),...(kind==="enable"?(current?.profiles||[]):[])]);
   if(!origins.length){status("Add a saved page first.","warn");return;}
   // Exact saved-site origins only, requested directly during this user gesture.
   const permission=chrome.permissions.request({origins});
   perform(async()=>{if(!(await permission))throw Error("Website permission was not granted. No background checks will run.");await settings();await request({type:kind});});
 }
+function runList(here){
+  const profiles=current?.profiles||[],profile=here?profiles.find(p=>sameSite(p.origin,currentTab?.url)):null;
+  if(here&&!profile){$("siteSetup").open=true;status("Save a normal search for this website first.","warn");return;}
+  const selected=here?[profile]:profiles;
+  if(!selected.length){status("Save a retailer website first.","warn");return;}
+  const permission=chrome.permissions.request({origins:sitePermissions(selected)});
+  perform(async()=>{if(!await permission)throw Error("Website permission was not granted.");await settings();await request({type:"runList",siteId:profile?.id});});
+}
+$("runCurrent").addEventListener("click",()=>runList(true));
+$("runAll").addEventListener("click",()=>runList(false));
+$("saveSite").addEventListener("click",()=>perform(async()=>{const tab=await activeTab();await request({type:"profile",url:tab.url,example:$("searchExample").value,name:$("siteName").value});$("siteSetup").open=false;$("searchExample").value="";$("siteName").value="";}));
+$("openDashboard").addEventListener("click",()=>chrome.tabs.create({url:chrome.runtime.getURL("dashboard.html")}));
 $("scan").addEventListener("click",()=>start("scan"));$("enable").addEventListener("click",()=>start("enable"));
 $("pause").addEventListener("click",async()=>{try{await request({type:"pause"});await refresh();}catch(e){status(e.message,"warn");}});
 for(const id of ["radius","interval"])$(id).addEventListener("input",()=>{settingsDirty=true;});
-$("copy").addEventListener("click",async()=>{try{const s=await request({type:"state"});await navigator.clipboard.writeText(JSON.stringify({watchlist:s.watchlist,results:s.results,radius:s.radius,exportedAt:new Date().toISOString()},null,2));status("Reports copied.","ok");}catch(e){status("Could not copy reports: "+e.message,"warn");}});
+$("copy").addEventListener("click",async()=>{try{const s=await request({type:"state"});await navigator.clipboard.writeText(JSON.stringify({watchlist:s.watchlist,results:s.results,master:s.master,profiles:s.profiles,searchResults:s.searchResults,radius:s.radius,exportedAt:new Date().toISOString()},null,2));status("Reports copied.","ok");}catch(e){status("Could not copy reports: "+e.message,"warn");}});
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[KEY]?.newValue)render(changes[KEY].newValue);});
 refresh();
+activeTab().then(tab=>{currentTab=tab;if(current)render(current);}).catch(()=>{});

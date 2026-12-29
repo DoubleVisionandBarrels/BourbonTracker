@@ -12,7 +12,12 @@
   }
   function product(raw){
     const u=secureUrl(raw);if(!u)return null;
-    if(["www.totalwine.com","totalwine.com"].includes(u.hostname)&&/\/p\/[^/]+\/?$/i.test(u.pathname))return {kind:"totalwine",url:"https://www.totalwine.com"+u.pathname.replace(/\/$/,"")};
+    if(["www.totalwine.com","totalwine.com"].includes(u.hostname)&&/\/p\/[^/]+\/?$/i.test(u.pathname)){
+      const canonical=new URL("https://www.totalwine.com"+u.pathname.replace(/\/$/,""));
+      if(/^\d+$/.test(u.searchParams.get("s")||""))canonical.searchParams.set("s",u.searchParams.get("s"));
+      if(/^(true|false)$/i.test(u.searchParams.get("igrules")||""))canonical.searchParams.set("igrules",u.searchParams.get("igrules").toLowerCase());
+      return {kind:"totalwine",url:canonical.href};
+    }
     if(["www.specsonline.com","specsonline.com"].includes(u.hostname)&&/^\/shop\/spirits\/[^/]+\/?$/i.test(u.pathname))return {kind:"specs",url:"https://specsonline.com"+u.pathname.replace(/\/$/,"")+"/"};
     return null;
   }
@@ -28,10 +33,16 @@
     return [...origins];
   }
   function matchesPage(entry,raw){
-    if(entry.kind==="section"){
+    if(entry.kind==="search"){
+      const a=secureUrl(entry.url),b=secureUrl(raw);if(!a||!b||a.origin!==b.origin||a.pathname.replace(/\/$/,"")!==b.pathname.replace(/\/$/,""))return false;
+      return [...a.searchParams].every(([key,value])=>b.searchParams.get(key)===value||key==="page"&&value==="1"&&!b.searchParams.has(key));
+    }
+    if(["section","generic"].includes(entry.kind)){
       const a=secureUrl(entry.url),b=secureUrl(raw);return Boolean(a&&b&&a.origin===b.origin&&a.pathname.replace(/\/$/,"")===b.pathname.replace(/\/$/,"")&&a.search===b.search);
     }
-    const found=product(raw);return Boolean(found&&found.kind===entry.kind&&found.url===entry.url);
+    const found=product(raw);if(!found||found.kind!==entry.kind)return false;
+    if(entry.kind==="totalwine"){const a=new URL(entry.url),b=new URL(found.url);return a.pathname===b.pathname&&(!a.searchParams.get("s")||a.searchParams.get("s")===b.searchParams.get("s"));}
+    return found.url===entry.url;
   }
   function titleFor(title,url,kind){
     const t=String(title||"").replace(/\s*[-|]\s*(?:Total Wine.*|Spec.s.*)$/i,"").trim();
