@@ -2,9 +2,10 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BourbonTracker</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Local multi-retailer monitor</p></div><span class="version">0.3</span></header>
+<header><div class="logo" aria-hidden="true">BT</div><div><h1>BourbonTracker</h1><p>Local multi-retailer monitor</p></div><span class="version">0.4</span></header>
 <main>
-  <div class="intro">
+  <div class="intro"><h2>Start a new monitor</h2><button id="pick">Choose a section to watch</button><button id="pickPage" class="secondary">Watch public page content</button><p class="subtle">Also available under BourbonTracker in Chrome’s right-click menu.</p></div>
+  <div class="intro control-panel">
     <h2>Monitor inventory and pages</h2>
     <div class="controls"><label>Total Wine radius (mi)<input id="radius" type="number" min="1" max="60" value="50"></label><label>Repeat every<select id="interval"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label></div>
     <button id="capture">Check this bottle now</button>
@@ -17,12 +18,12 @@
     <div class="resultshead"><h2>Watchlist</h2><span id="count" class="badge">0</span></div>
     <button id="addCurrent" class="secondary">+ Add current retailer bottle</button>
     <form id="addForm"><label for="url">Or paste a Total Wine / Spec’s product link</label><div class="add"><input id="url" type="url" placeholder="https://…"><button type="submit">Add</button></div></form>
-    <button id="pick" class="secondary">+ Select a section on any website</button><p class="subtle">Select public stock text or another page section once. Monitor changes or a specific alert phrase.</p><p class="subtle" id="summary"></p>
+    <p class="subtle">For other shops, open their page and choose a section or public page content above.</p><p class="subtle" id="summary"></p>
     <div id="watchlist"></div>
   </section>
   <section id="activeResult" hidden><h2>Last check</h2><div id="activeCard"></div></section>
   <button id="copy" class="secondary">Copy latest reports</button>
 </main>
-<footer>Double Vision &amp; Barrels · v0.3</footer>
-<script src="sites.js"></script><script src="popup.js"></script>
+<footer>Double Vision &amp; Barrels · v0.4</footer>
+<script src="sites.js"></script><script src="rules.js"></script><script src="popup.js"></script>
 </body></html>

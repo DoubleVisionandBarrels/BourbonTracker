@@ -1,5 +1,5 @@
 "use strict";
-importScripts("parser.js","scanner.js","sites.js");
+importScripts("parser.js","scanner.js","sites.js","rules.js");
 
 const KEY="bourbonTrackerV2", NEXT="bt-next", CYCLE="bt-cycle";
 const defaults=()=>({watchlist:[],results:{},radius:50,interval:30,enabled:false,run:null,active:null,notice:"Ready",updatedAt:null});
@@ -22,10 +22,8 @@ function dataResult(raw,radius,item){
   if(item.kind==="section"){
     const value=String(raw.text||"").replace(/\s+/g," ").trim();
     if(!value)return {...common,state:"unverified",error:"Selected text was empty."};
-    const changed=item.baseline!==undefined&&item.baseline!==value;
-    const matched=Boolean(item.matchText)&&value.toLowerCase().includes(item.matchText.toLowerCase());
-    const state=item.matchText?(matched?"matched":"no-match"):(changed?"changed":"unchanged");
-    return {...common,state,raw:value,previous:item.baseline,changed,matched,matchText:item.matchText||""};
+    const rule=evaluateRule(item,value);
+    return {...common,...rule,raw:value,previous:item.baseline,mode:item.mode||"section"};
   }
   if(item.kind==="specs"){
     const store=raw.store,status=raw.status;
@@ -41,7 +39,7 @@ function dataResult(raw,radius,item){
 async function execute(tabId,radius,item){
   try{
     const func=item.kind==="section"?scanSectionPage:item.kind==="specs"?scanSpecsPage:scanNearbyPage;
-    const [response]=await chrome.scripting.executeScript({target:{tabId},func,...(item.kind==="section"?{args:[item.selector]}:{})});
+    const [response]=await chrome.scripting.executeScript({target:{tabId},func,...(item.kind==="section"?{args:[item.selector,item.mode||"section"]}:{})});
     return dataResult(response?.result,radius,item);
   }catch(e){return dataResult({error:"Could not read the page: "+(e.message||e)},radius,item);}
 }
@@ -65,7 +63,7 @@ async function notifyResult(result){
   if(!alertState(result))return;
   let message;
   if(result.kind==="section"){
-    message=(result.state==="matched"?"Alert text found: ":"Selected text changed: ")+String(result.raw||"").slice(0,160);
+    message=(result.state==="matched"?"Alert condition met: ":"Selected text changed: ")+String(result.raw||"").slice(0,160);
   }else{
     const first=result.known[0], more=result.known.length-1;
     message=first.name+(first.distance!==null?" · "+first.distance+" mi":" · selected pickup store")+" · "+first.status+(more?(" + "+more+" other store"+(more===1?"":"s")):"");
@@ -174,7 +172,59 @@ async function checkActive(m){
   if(accepted){if(result.state==="blocked")await chrome.alarms.clear(CYCLE);await refreshBadge();}
   return result;
 }
+async function launchPicker(tabId,rawUrl,mode="section"){
+  const url=secureUrl(rawUrl);
+  if(!Number.isInteger(tabId)||!url)throw Error("Open a public HTTPS page first.");
+  if(/(?:^|\/)(?:account|my-account|checkout|cart|login|sign-in|orders|profile)(?:\/|$)/i.test(url.pathname))throw Error("Account, cart, checkout and login pages are not monitored.");
+  if(!["section","page"].includes(mode))throw Error("Invalid monitor mode.");
+  let baseline="";
+  if(mode==="page"){
+    const [capture]=await chrome.scripting.executeScript({target:{tabId},func:scanSectionPage,args:["__bt_public_page__","page"]});
+    if(capture?.result?.blocked){await stopAll(capture.result.error);throw Error(capture.result.error);}
+    if(!capture?.result?.text)throw Error(capture?.result?.error||"Could not read public page content.");
+    baseline=capture.result.text;
+  }
+  await chrome.scripting.executeScript({target:{tabId},files:["picker.js"]});
+  await chrome.scripting.executeScript({target:{tabId},func:(type,value)=>globalThis.__btStartPicker(type,value),args:[mode,baseline]});
+  return true;
+}
+const BT_MENU="bt-menu",BT_SECTION="bt-pick-section",BT_PAGE="bt-pick-page",BT_BOTTLE="bt-add-bottle";
+async function registerMenus(){
+  if(!chrome.contextMenus)return;
+  const pattern=["https://*/*"],contexts=["page","selection","link","image"];
+  const remove=()=>new Promise(resolve=>chrome.contextMenus.removeAll(()=>resolve()));
+  const create=details=>new Promise((resolve,reject)=>chrome.contextMenus.create(details,()=>{
+    if(chrome.runtime.lastError)reject(Error(chrome.runtime.lastError.message));else resolve();
+  }));
+  await remove();
+  await create({id:BT_MENU,title:"BourbonTracker",contexts,documentUrlPatterns:pattern});
+  await create({id:BT_SECTION,parentId:BT_MENU,title:"Choose a section to watch",contexts,documentUrlPatterns:pattern});
+  await create({id:BT_PAGE,parentId:BT_MENU,title:"Watch public page content",contexts,documentUrlPatterns:pattern});
+  await create({id:BT_BOTTLE,parentId:BT_MENU,title:"Add retailer bottle",contexts,documentUrlPatterns:["https://www.totalwine.com/*","https://totalwine.com/*","https://specsonline.com/*","https://www.specsonline.com/*"]});
+}
+if(chrome.contextMenus?.onClicked)chrome.contextMenus.onClicked.addListener(async(info,tab)=>{
+  try{
+    if(info.frameId)throw Error("Choose the main webpage, not an embedded frame.");
+    const url=tab?.url||info.pageUrl;
+    if(info.menuItemId===BT_SECTION||info.menuItemId===BT_PAGE)await launchPicker(tab?.id,url,info.menuItemId===BT_PAGE?"page":"section");
+    else if(info.menuItemId===BT_BOTTLE){
+      await handle({type:"add",url,title:tab?.title});
+      await launchNotice(tab?.id,"BourbonTracker: retailer bottle saved. Open the extension to scan.");
+    }
+  }catch(error){
+    const message=String(error.message||error);
+    await transact(s=>{s.notice=message;});
+    try{await launchNotice(tab?.id,"BourbonTracker: "+message);}catch{}
+  }
+});
+async function launchNotice(tabId,message){
+  if(!Number.isInteger(tabId))return;
+  await chrome.scripting.executeScript({target:{tabId},func:value=>{
+    const toast=document.createElement("div");toast.textContent=value;Object.assign(toast.style,{position:"fixed",top:"12px",right:"12px",zIndex:"2147483647",maxWidth:"min(420px,90vw)",background:"#20282e",color:"#fff",border:"1px solid #efb66d",padding:"12px 18px",borderRadius:"9px",font:"bold 14px system-ui",pointerEvents:"none"});document.documentElement.append(toast);setTimeout(()=>toast.remove(),6000);
+  },args:[message]});
+}
 async function handle(m,sender){
+  if(m.type==="launchPicker")return await launchPicker(m.tabId,m.url,m.mode||"section");
   if(m.type==="add"){
     const p=product(m.url);
     if(!p)throw Error("Paste a Total Wine or Spec's bottle product link. For another site, use the section picker.");
@@ -185,15 +235,17 @@ async function handle(m,sender){
   }else if(m.type==="picked"){
     const u=secureUrl(m.url); const actual=secureUrl(sender?.url||sender?.tab?.url);
     if(!u||!actual||u.href!==actual.href)throw Error("Could not verify the selected page.");
-    const selector=String(m.selector||""), baseline=String(m.baseline||"").replace(/\s+/g," ").trim();
-    if(!selector||selector.length>1500||!baseline||baseline.length>3500)throw Error("Choose a smaller public text section.");
+    const mode=m.mode==="page"?"page":"section",selector=String(m.selector||""),baseline=String(m.baseline||"").replace(/\s+/g," ").trim();
+    if(!selector||selector.length>1500||!baseline||baseline.length>(mode==="page"?20000:3500)||mode==="page"&&selector!=="__bt_public_page__")throw Error("Choose a smaller public text section.");
+    const rule=normalizeRule(m.ruleMode,m.matchText);
+    const name=String(m.name||"").trim().slice(0,120)||titleFor(m.title,u.href,"section");
     await transact(s=>{
-      if(s.watchlist.length>=100)throw Error("Watchlist is limited to 100 pages.");
       const existing=s.watchlist.find(x=>x.kind==="section"&&x.url===u.href&&x.selector===selector);
-      if(existing){existing.baseline=baseline;s.notice="Selection refreshed.";return;}
-      const id=crypto.randomUUID();s.watchlist.push({id,url:u.href,kind:"section",title:titleFor(m.title,u.href,"section"),selector,baseline,matchText:""});
-      s.results[id]={kind:"section",url:u.href,bottle:titleFor(m.title,u.href,"section"),state:"unchanged",capturedAt:new Date().toISOString(),raw:baseline};
-      s.notice="Page section added. Set an optional alert phrase.";
+      if(!existing&&s.watchlist.length>=100)throw Error("Watchlist is limited to 100 pages.");
+      const id=existing?.id||crypto.randomUUID(),entry={id,url:u.href,kind:"section",title:name,selector,baseline,mode,...rule};
+      if(existing)Object.assign(existing,entry);else s.watchlist.push(entry);
+      s.results[id]={kind:"section",url:u.href,bottle:name,state:"unchanged",capturedAt:new Date().toISOString(),raw:baseline,mode};
+      s.notice="Monitor saved. Scan now or enable monitoring.";
     });
     // A new host requires user permission, so pause existing scheduled scans until re-enabled.
     const s=await getState();
@@ -202,8 +254,8 @@ async function handle(m,sender){
   }else if(m.type==="rule"){
     await transact(s=>{
       const item=s.watchlist.find(x=>x.id===m.id&&x.kind==="section");if(!item)throw Error("Page section not found.");
-      item.matchText=String(m.matchText||"").trim().slice(0,120);
-      s.notice=item.matchText?"Text-match rule saved.":"Change-only rule saved.";
+      Object.assign(item,normalizeRule(m.ruleMode,m.matchText));
+      s.notice=item.ruleMode==="change"?"Change-only rule saved.":"Text alert rule saved.";
     });
   }else if(m.type==="remove"){
     await transact(s=>{s.watchlist=s.watchlist.filter(x=>x.id!==m.id);delete s.results[m.id];s.notice="Page removed.";});
@@ -230,9 +282,11 @@ chrome.alarms.onAlarm.addListener(alarm=>{
   else if(alarm.name===CYCLE)getState().then(s=>{if(s.enabled&&!s.run)return startRun();}).catch(e=>stopAll(String(e.message||e)));
 });
 chrome.runtime.onStartup.addListener(async()=>{
+  try{await registerMenus();}catch(e){console.warn("Could not register context menu",e);}
   await transact(s=>{if(s.run||s.active){s.run=null;s.active=null;s.notice="Previous scan interrupted when Chrome closed.";}});await chrome.alarms.clear(NEXT);await scheduleNextCycle();
 });
 chrome.runtime.onInstalled.addListener(async()=>{
+  try{await registerMenus();}catch(e){console.warn("Could not register context menu",e);}
   await transact(s=>{s.run=null;s.active=null;s.enabled=false;s.notice="Ready. Add bottles or page sections, then enable monitoring.";});
   await chrome.alarms.clear(NEXT);await chrome.alarms.clear(CYCLE);
 });

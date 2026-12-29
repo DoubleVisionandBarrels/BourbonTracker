@@ -10,17 +10,21 @@ function resultCard(item,r,canRemove){
   const head=el("div","storehead"),link=el("a",null,r?.bottle||item.title||"Saved page");
   link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";head.append(link);
   if(canRemove){const del=el("button","remove","Remove");del.addEventListener("click",()=>perform(()=>request({type:"remove",id:item.id})));head.append(del);}
-  card.append(head,el("span","kind",kind==="specs"?"Spec’s · selected store":kind==="totalwine"?"Total Wine · nearby":new URL(item.url).hostname+" · selected section"));
+  card.append(head,el("span","kind",kind==="specs"?"Spec’s · selected store":kind==="totalwine"?"Total Wine · nearby":new URL(item.url).hostname+" · "+(item.mode==="page"?"public page":"selected section")));
   if(kind==="section"&&canRemove){
-    const form=el("form","rule"),label=el("label",null,"Alert when text contains (optional)"),input=el("input");
-    input.placeholder="Leave blank for any change";input.maxLength=120;input.value=ruleDrafts.get(item.id)??item.matchText??"";
-    input.addEventListener("input",()=>ruleDrafts.set(item.id,input.value));label.append(input);
-    const save=el("button","secondary","Save");save.type="submit";form.append(label,save);
-    form.addEventListener("submit",e=>{e.preventDefault();perform(async()=>{await request({type:"rule",id:item.id,matchText:input.value});ruleDrafts.delete(item.id);});});
+    const form=el("form","rule"),body=el("div","rule-body"),mode=el("select"),label=el("label",null,"Alert when"),input=el("input");
+    for(const [value,name] of [["change","Text changes"],["contains","Text contains"],["notContains","Text does not contain"],["equals","Text equals"]]){const option=el("option",null,name);option.value=value;mode.append(option);}
+    const saved=ruleDrafts.get(item.id)||{ruleMode:item.ruleMode||(item.matchText?"contains":"change"),matchText:item.matchText||""};
+    mode.value=saved.ruleMode;input.value=saved.matchText;input.placeholder="Alert phrase";input.maxLength=120;
+    const update=()=>{input.hidden=mode.value==="change";ruleDrafts.set(item.id,{ruleMode:mode.value,matchText:input.value});};
+    mode.addEventListener("change",update);input.addEventListener("input",update);input.hidden=mode.value==="change";
+    label.append(mode);body.append(label,input);
+    const save=el("button","secondary","Save");save.type="submit";form.append(body,save);
+    form.addEventListener("submit",e=>{e.preventDefault();perform(async()=>{await request({type:"rule",id:item.id,ruleMode:mode.value,matchText:input.value});ruleDrafts.delete(item.id);});});
     card.append(form);
   }
   if(!r){card.append(el("p","reading","Not checked yet"));return card;}
-  const labels={available:kind==="specs"?"Available at selected pickup store":(r.known?.length||0)+" nearby stock match"+(r.known?.length===1?"":"es"),"no-match":kind==="specs"?"Out of stock at selected store":kind==="section"?"Alert phrase not found":"No stock match in selected radius",unverified:"Needs verification",blocked:"Access blocked",changed:"Selected text changed",unchanged:"No text change",matched:"Alert phrase found"};
+  const labels={available:kind==="specs"?"Available at selected pickup store":(r.known?.length||0)+" nearby stock match"+(r.known?.length===1?"":"es"),"no-match":kind==="specs"?"Out of stock at selected store":kind==="section"?"Alert condition not met":"No stock match in selected radius",unverified:"Needs verification",blocked:"Access blocked",changed:"Selected text changed",unchanged:"No text change",matched:"Alert condition met"};
   card.append(el("div","statusline "+(["available","changed","matched"].includes(r.state)?"good":["unverified","blocked"].includes(r.state)?"bad":""),labels[r.state]||"Unknown status"));
   card.append(el("p","reading",new Date(r.capturedAt).toLocaleString()+(r.radius?" · "+r.radius+" mi":"")+(r.automaticallyOpened?" · opened automatically":"")));
   if(r.error)card.append(el("p","reading",r.error));
@@ -58,12 +62,15 @@ async function activeTab(){const [tab]=await chrome.tabs.query({active:true,curr
 $("capture").addEventListener("click",()=>perform(async()=>{const tab=await activeTab();await settings();await request({type:"active",url:tab.url,title:tab.title,tabId:tab.id});}));
 $("addCurrent").addEventListener("click",()=>perform(async()=>{const tab=await activeTab();await request({type:"add",url:tab.url,title:tab.title});}));
 $("addForm").addEventListener("submit",e=>{e.preventDefault();perform(async()=>{await request({type:"add",url:$("url").value.trim()});$("url").value="";});});
-$("pick").addEventListener("click",async()=>{
+async function openPicker(mode){
   try{
     const tab=await activeTab();if(!secureUrl(tab.url))throw Error("Open a public HTTPS webpage without login tokens in the URL.");
-    await chrome.scripting.executeScript({target:{tabId:tab.id},files:["picker.js"]});window.close();
+    status("Opening the on-page monitor…");
+    await request({type:"launchPicker",tabId:tab.id,url:tab.url,mode});window.close();
   }catch(e){status(e.message,"warn");}
-});
+}
+$("pick").addEventListener("click",()=>openPicker("section"));
+$("pickPage").addEventListener("click",()=>openPicker("page"));
 function start(kind){
   const origins=sitePermissions(current?.watchlist||[]);
   if(!origins.length){status("Add a saved page first.","warn");return;}

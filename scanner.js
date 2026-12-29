@@ -113,25 +113,48 @@ async function scanSpecsPage(){
   return {error:"No unambiguous Spec's pickup-store stock label was found. Check that a pickup store is selected."};
 }
 
-// Universal read: one user-selected visible non-form element only.
-async function scanSectionPage(selector){
+// A section or public main-page text, never form input values or account pages.
+async function scanSectionPage(selector,mode="section"){
   const text=el=>(el?.innerText||"").replace(/\s+/g," ").trim();
   const shown=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none"&&s.opacity!=="0";};
   const deny=/\b(?:403\s+forbidden|access denied|site unavailable|request blocked|verify (?:that )?(?:you are|you're) (?:a )?human|captcha|too many requests|age verification|are you (?:at least )?21)\b/i;
+  const privateArea=/(?:^|\/)(?:account|my-account|checkout|cart|login|sign-in|orders|profile)(?:\/|$)/i;
+  if(privateArea.test(location.pathname||""))return {error:"Account, cart, checkout and login pages are not monitored."};
   const sleep=ms=>new Promise(r=>setTimeout(r,ms)),deadline=Date.now()+10000;
+  function publicMainText(){
+    const main=document.querySelector("main,[role=main]")||document.body;
+    if(!main||!shown(main))return "";
+    // Read rendered text nodes, excluding navigation, footer, forms, and account chrome.
+    const walker=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
+    const parts=[];let count=0,node;
+    while((node=walker.nextNode())){
+      const parent=node.parentElement,value=node.textContent.replace(/\s+/g," ").trim();
+      if(!parent||!value||parent.closest("script,style,noscript,template,header,nav,footer,aside,form,input,textarea,select,[contenteditable], [hidden],[aria-hidden=true],[data-bt-picker],[role=navigation],[role=dialog]"))continue;
+      if(!shown(parent))continue;
+      count+=value.length+1;if(count>20000)return null;
+      parts.push(value);
+    }
+    return parts.join(" ");
+  }
   while(Date.now()<deadline){
     const signs=[document.title,text(document.body).slice(0,500),...[...document.querySelectorAll("h1,dialog,[role=dialog],[role=alert]")].filter(shown).map(text)].join("\n");
     if(deny.test(signs)||/^403\b/.test(text(document.body)))return {blocked:true,error:"The site requires verification or denies access. Monitoring stopped; no retry."};
-    let nodes;
-    try{nodes=document.querySelectorAll(selector);}catch{return {error:"The saved page selector is no longer valid."};}
-    if(nodes.length>1)return {error:"The selection is no longer unique. Select the section again."};
-    if(nodes.length===1){
-      const node=nodes[0];
-      if(node.matches("html,body,form,input,textarea,select,[contenteditable=true]")||node.closest("form,[contenteditable=true]")||node.querySelector("input,textarea,select,[contenteditable=true]"))return {error:"The saved selection now includes a form or editable field and was not read."};
-      if(shown(node)){
-        const value=text(node);
-        if(value.length>3500)return {error:"The selected section is too large. Select a smaller public section."};
-        if(value)return {text:value,capturedAt:new Date().toISOString()};
+    if(mode==="page"){
+      const value=publicMainText();
+      if(value===null)return {error:"Public page content exceeds the 20,000-character limit. Track a smaller section instead."};
+      if(value)return {text:value,capturedAt:new Date().toISOString()};
+    }else{
+      let nodes;
+      try{nodes=document.querySelectorAll(selector);}catch{return {error:"The saved page selector is no longer valid."};}
+      if(nodes.length>1)return {error:"The selection is no longer unique. Select the section again."};
+      if(nodes.length===1){
+        const node=nodes[0];
+        if(node.matches("html,body,form,input,textarea,select,[contenteditable=true]")||node.closest("[contenteditable=true]")||node.querySelector("input,textarea,select,[contenteditable=true]"))return {error:"The saved selection now includes a form or editable field and was not read."};
+        if(shown(node)){
+          const value=text(node);
+          if(value.length>3500)return {error:"The selected section is too large. Select a smaller public section."};
+          if(value)return {text:value,capturedAt:new Date().toISOString()};
+        }
       }
     }
     await sleep(350);

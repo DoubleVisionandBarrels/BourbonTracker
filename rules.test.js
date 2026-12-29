@@ -1,0 +1,10 @@
+const assert=require("node:assert/strict");
+const {normalizeRule,evaluateRule}=require("./rules");
+assert.deepEqual(normalizeRule(undefined,"In stock"),{ruleMode:"contains",matchText:"In stock"});
+assert.equal(evaluateRule({ruleMode:"change",baseline:"Out of stock"},"In stock").state,"changed");
+assert.equal(evaluateRule({ruleMode:"notContains",matchText:"Out of stock"},"Out of stock").state,"no-match");
+assert.equal(evaluateRule({ruleMode:"notContains",matchText:"Out of stock"},"In stock").state,"matched");
+assert.equal(evaluateRule({ruleMode:"equals",matchText:"In stock"},"Not in stock").state,"no-match");
+assert.equal(evaluateRule({ruleMode:"equals",matchText:"In stock"},"IN STOCK").state,"matched");
+assert.throws(()=>normalizeRule("equals",""));
+console.log("PASS: change, contains, absence, exact-text and legacy alert rules.");

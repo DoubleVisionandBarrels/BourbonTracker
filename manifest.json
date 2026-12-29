@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "BourbonTracker",
-  "version": "0.3.0",
-  "description": "Local stock checks for Total Wine and Spec\u2019s, plus selected webpage change monitoring.",
+  "version": "0.4.0",
+  "description": "Local retailer inventory and right-click webpage monitoring.",
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
     "alarms",
-    "notifications"
+    "notifications",
+    "contextMenus"
   ],
   "optional_host_permissions": [
     "https://*/*"
@@ -22,6 +23,7 @@
     "default_popup": "popup.html"
   },
   "icons": {
-    "128": "icon.png"
+    "128": "icon.png",
+    "16": "icon16.png"
   }
 }
