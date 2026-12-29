@@ -1,22 +1,27 @@
-# BourbonTracker – Total Wine proof of concept (0.1.0)
-This is an original, manual diagnostic extension. It does not log in, fetch retailer APIs, make requests, click store controls, monitor in the background, buy anything, or bypass access restrictions. It reads the visible nearby-store window that you open in your normal desktop Chrome session. Only the report you explicitly copy leaves the popup; nothing is collected or sent to a server.
+# BourbonTracker v0.2 — automatic Total Wine watchlist
+A local Chrome extension that opens a bottle page's ordinary **Check nearby stores** control itself, reads the visible inventory window, and saves the results. It does not use hidden APIs, collect credentials, alter checkout, or attempt to overcome retailer access restrictions.
 
-## Install in desktop Chrome
-1. Download this repository using **Code → Download ZIP**, then extract it to a folder.
-2. Open **chrome://extensions** and enable **Developer mode**.
-3. Choose **Load unpacked** and choose the extracted repository folder (the folder containing `manifest.json`).
-4. Pin BourbonTracker using Chrome's Extensions menu.
+## Install or update
+1. Download this repository with **Code → Download ZIP** and extract it.
+2. Open `chrome://extensions` in desktop Chrome 120+ and turn on Developer mode.
+3. If v0.1 is installed, replace its extracted files with the new files (including scanner.js, worker.js and icon.png), then click Reload. Or remove that test extension and choose **Load unpacked** on the new folder containing manifest.json.
+4. Pin BourbonTracker. Check that its popup says 0.2.
 
-## Test Total Wine
-1. In desktop Chrome, open the normal Total Wine product page for WL Weller Full Proof. Use your normal store setting; do not bypass any access denial.
-2. Click **Check nearby stores** on the retailer page and wait for the list to display.
-3. Click the BourbonTracker extension icon, set 50 miles, and select **Read open inventory window**.
-4. Compare the store names, distances, and stock labels with the retailer's window. Select **Copy test report** and paste it into ChatGPT if you want help checking the test. The visible inventory text can also be inspected.
-5. Repeat with a second bottle. If the retailer reports no stores, check that the result really says there are none. If the extension says unverified or cannot recognize the window, report the displayed error; it does not mean the bottle is sold out.
+## Automatic check (no manual nearby-store click)
+1. Open the regular Total Wine product page (for example Weller Full Proof), with your usual retailer location selected.
+2. Click BourbonTracker → **Check this bottle now**. It opens the visible nearby-store control automatically and waits for its inventory.
+3. Compare the saved store names and distances with the retailer. No purchase or change-store action is performed.
+4. Click **Add current bottle page** for each bottle you want to keep. You may also paste exact product URLs. The watchlist is local; it is not prepopulated with guessed links.
 
-Distances are measured by Total Wine from its currently selected reference location, not independently from your office. Set the reference store appropriately before testing. The prototype does not switch stores or independently calculate distances. Prices are not parsed in this version. The parser is based on the supplied screenshot; the live page is not yet verified, and markup differences may require changes. It supports status text, distance and the store window only. No automated monitor or emails are enabled.
+## Build a watchlist and monitor it
+- **Scan watchlist** checks every saved product automatically, one at a time. Grant the optional Total Wine site permission when Chrome prompts. It opens ordinary product tabs and closes its own tabs after each check. It waits roughly 30 seconds between products.
+- **Enable monitoring** starts a scan and schedules another cycle 30, 60, or 120 minutes after the previous cycle completes. The schedule is off by default, runs only while Chrome is running, and may be delayed while asleep. Pause at any time. An already-running manual current-tab read may finish after pausing but its result is discarded.
+- Successful stock matches display a toolbar badge and desktop notifications for watchlist scans, including repeat hits on later scans, where OS notifications are allowed.
+- If the site denies access, requests verification, or redirects away from a product page, the monitor stops and pauses the schedule. It never tries to solve the verification or change the network/client. An unrecognized stock control or incomplete retailer result is marked **Needs verification**, not out of stock.
+- Results and watchlist remain in local Chrome extension storage; Copy latest reports exports only the saved inventory results and bottle URLs. No retailer credentials or cookies are read, no reporting server is used.
 
-This repository contains the source for the unpacked extension. It is not a published Chrome Web Store extension.
+## Important limitations
+The 50-mile filter uses retailer-reported distance from the store/location you selected at Total Wine, not independent office coordinates. The product page must expose the retailer's nearby-stock control. The extension doesn't change retailer stores or login, doesn't parse store-specific prices yet, and doesn't send email. It works only for explicit Total Wine /p/ product links. Spec's remains planned. Test on a live product page before enabling long-running monitoring; website layout and site availability can change. No guarantee of fulfillment or stock freshness.
 
-## Local parser tests
-Run `node parser.test.js` in this directory. Fixtures are illustrative, not real-time stock claims.
+## Tests
+Run `node parser.test.js` for stock/distance fixtures, `node scanner.mock.test.js` for mock UI click/denial behavior, and `node worker.test.js` for mock watchlist/schedule behavior. `scanner.test.js` exercises the automatic UI click using Playwright against synthetic test pages, not the live retailer. For local tests, Playwright and Chromium must be installed.
